@@ -50,7 +50,7 @@ std::string_view trim(std::string_view text)
     return text;
 }
 
-std::vector<Token> tokenize([[maybe_unused]] std::string_view input)
+std::vector<Token> tokenize(std::string_view input)
 {
     // CALC_TODO();
 
@@ -166,7 +166,23 @@ std::vector<Token> tokenize([[maybe_unused]] std::string_view input)
 double apply_binary([[maybe_unused]] const Token& op,
                     [[maybe_unused]] double left, [[maybe_unused]] double right)
 {
-    CALC_TODO();
+    // CALC_TODO();
+    switch(op.kind) {
+        case TokenKind::Plus:
+            return left + right;
+        case TokenKind::Minus:
+            return left - right;
+        case TokenKind::Star:
+            return left * right;
+        case TokenKind::Slash:
+            return left / right;
+        case TokenKind::Percent:
+            return std::fmod(left, right);
+        case TokenKind::Caret:
+            return std::pow(left, right);
+        default: // TODO : Throw Error
+            return 0.0;
+    }
 }
 
 double Parser::parse([[maybe_unused]] std::string_view input,
