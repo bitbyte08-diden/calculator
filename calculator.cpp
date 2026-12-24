@@ -8,6 +8,33 @@
 #include <stdexcept>
 #include <utility>
 
+#include <iostream>
+
+// 프로그램 전역으로 자주 사용되는 공통 유틸리티 함수입니다.
+namespace util 
+{
+
+// 공백 혹은 캐리지 리턴, 탭인지 확인하는 함수입니다.
+bool is_gap(const char& c) {
+    return c == 32 || c == '\r' || c == '\t';
+}
+
+// 영문자, 밑줄, 숫자인지 확인하는 함수입니다.
+bool is_string(const char& c) {
+    return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+// 숫자, 소수점인지 확인하는 함수입니다.
+bool is_number(const char& c) {
+    return (c >= '0' && c <= '9') || c == '.';
+}
+
+const std::string string_regex = "abcdefghijklmnopqrstuvwxyz0123456789_";
+const std::string number_regex = "0123456789.";
+const std::string operator_regex = "=+-*/%^()";
+
+} // namespace util
+
 namespace calc
 {
 
@@ -15,15 +42,92 @@ std::string_view trim(std::string_view text)
 {
     // CALC_TODO();
 
-    while (!text.empty() && (text.front() == ' ' || text.front() == '\t' || text.front() == '\r')) text.remove_prefix(1);
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) text.remove_suffix(1);
+    while (!text.empty() && util::is_gap(text.front())) text.remove_prefix(1);
+    while (!text.empty() && util::is_gap(text.back())) text.remove_suffix(1);
 
     return text;
 }
 
 std::vector<Token> tokenize([[maybe_unused]] std::string_view input)
 {
-    CALC_TODO();
+    // CALC_TODO();
+    std::vector<Token> tokens;
+    std::size_t column = 1;
+
+    while (!input.empty()) {
+        auto value_pos = input.find_first_not_of(" \r\t");
+        if (value_pos == std::string::npos) break;
+        column += value_pos;
+        input = input.substr(value_pos);
+        const auto& first = input.front();
+
+        std::cout << "[Debug_Pos] " << "value_pos : " << value_pos << ", column : " << column << ", first : " << first << ", input.size() : " << input.size() << '\n';
+        if (util::is_string(first)) {
+            auto end_column = std::min(input.find_first_not_of(util::string_regex), input.size());
+            auto token_raw = input.substr(0, end_column);
+            input = input.substr(end_column);
+            std::cout << "[Debug_String] " << "input : \"" << input << "\", token_raw : \"" << token_raw << "\", end_column : " << end_column << '\n';
+
+            Token token = {TokenKind::End, column};
+            column += end_column;
+            
+            if (token_raw == "ans") 
+                token.kind = TokenKind::Ans;
+            else if (token_raw == "abs") 
+                token.kind = TokenKind::Abs;
+            else if (token_raw == "sqrt")
+                token.kind = TokenKind::Sqrt;
+            else if (token_raw.size() == 1 && token_raw[0] >= 'a' && token_raw[0] <= 'z') {
+                token.kind = TokenKind::Variable;
+                token.name = token_raw[0];
+            }
+            else {} // TODO : Throw Error
+
+            tokens.push_back(token);
+        }
+        if (util::is_number(first)) {
+            auto end_column = std::min(input.find_first_not_of(util::number_regex), input.size());
+            auto token_raw = input.substr(0, end_column);
+            input = input.substr(end_column);
+            std::cout << "[Debug_Number] " << "input : \"" << input << "\", token_raw : \"" << token_raw << "\", end_column : " << end_column << '\n';
+
+            {
+                auto dot_count = std::count(token_raw.begin(), token_raw.end(), '.');
+                if (dot_count > 1) {} // TODO : Throw Error
+            }
+            auto dot_pos = token_raw.find_first_of('.');
+            if (dot_pos == std::string::npos) dot_pos = token_raw.size();
+
+            Token token = {TokenKind::Number, column};
+            column += end_column;
+
+            for (std::size_t i = 0; i < dot_pos; i++) {
+                token.value *= 10;
+                token.value += token_raw[i] - '0';
+            }
+
+            {
+                double right_value = 0.0;
+                for (std::size_t i = token_raw.size() - 1; i > dot_pos; i--) {
+                    right_value *= 1e-1;
+                    right_value += token_raw[i] - '0';
+                }
+                token.value += right_value * 1e-1;
+            }
+
+            tokens.push_back(token);
+        }
+        if (std::size_t pos = util::operator_regex.find(first); pos != std::string::npos) {
+            pos += static_cast<int>(TokenKind::Assign);
+            Token token = {static_cast<TokenKind>(pos), column++};
+            input.remove_prefix(1);
+            
+            tokens.push_back(token);
+        }
+    }
+
+    tokens.push_back({TokenKind::End, column + input.size()});
+    return tokens;
 }
 
 double apply_binary([[maybe_unused]] const Token& op,
