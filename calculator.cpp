@@ -194,8 +194,10 @@ double Parser::parse([[maybe_unused]] std::string_view input,
     variables_ = {};
     target_.reset();
     tokens_ = tokenize(input);
+    if (auto p = peek(); p.kind == TokenKind::Variable) {
 
-    return 0.0;
+    }
+    return parse_expression();
 }
 
 std::optional<char> Parser::target() const noexcept
@@ -211,7 +213,7 @@ const Token& Parser::peek() const
     return tokens_[pos_];
 }
 
-bool Parser::match([[maybe_unused]] TokenKind kind)
+bool Parser::match(TokenKind kind)
 {
     // CALC_TODO();
     if (tokens_[pos_].kind == kind) return ++pos_;
@@ -220,27 +222,62 @@ bool Parser::match([[maybe_unused]] TokenKind kind)
 
 double Parser::parse_expression()
 {
-    CALC_TODO();
+    // CALC_TODO();
+    auto term = parse_term();
+    for (auto p = peek(); match(TokenKind::Plus) || match(TokenKind::Minus); ) {
+        term = apply_binary(p, term, parse_term());
+    }
+    return term;
 }
 
 double Parser::parse_term()
 {
-    CALC_TODO();
+    // CALC_TODO();
+    auto unary = parse_unary();
+    for (auto p = peek(); match(TokenKind::Star) || match(TokenKind::Slash) || match(TokenKind::Percent); ) {
+        unary = apply_binary(p, unary, parse_unary());
+    }
+    return unary;
 }
 
 double Parser::parse_unary()
 {
-    CALC_TODO();
+    // CALC_TODO();
+    if (match(TokenKind::Plus)) return parse_power();
+    if (match(TokenKind::Minus)) return -parse_power();
+    return parse_power();
 }
 
 double Parser::parse_power()
 {
-    CALC_TODO();
+    // CALC_TODO();
+    auto primary = parse_primary();
+    if (auto p = peek(); match(TokenKind::Caret)) primary = apply_binary(p, primary, parse_unary());
+    return primary;
 }
 
 double Parser::parse_primary()
 {
-    CALC_TODO();
+    // CALC_TODO();
+    auto p = peek();
+    if (match(TokenKind::Number)) return p.value;
+    if (match(TokenKind::Variable)) return *variables_[p.name - 'a'];
+    if (match(TokenKind::Ans)) return *ans_;
+    if (match(TokenKind::LeftParen)) {
+        auto expression = parse_expression();
+        if (match(TokenKind::RightParen))
+            return expression;
+    }
+    if (match(TokenKind::Abs) || match(TokenKind::Sqrt)) {
+        if (match(TokenKind::LeftParen)) {
+            auto expression = parse_expression();
+            if (match(TokenKind::RightParen)) {
+                if(p.kind == TokenKind::Abs) return std::abs(expression);
+                else return std::sqrt(expression);
+            }
+        }
+    }
+    return 0.0;
 }
 
 std::string format_number([[maybe_unused]] double value)
