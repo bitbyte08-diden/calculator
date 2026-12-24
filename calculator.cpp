@@ -29,6 +29,7 @@ bool is_number(const char& c) {
     return (c >= '0' && c <= '9') || c == '.';
 }
 
+// 조건 비교용 문자열입니다.
 const std::string string_regex = "abcdefghijklmnopqrstuvwxyz0123456789_";
 const std::string number_regex = "0123456789.";
 const std::string operator_regex = "=+-*/%^()";
@@ -42,6 +43,7 @@ std::string_view trim(std::string_view text)
 {
     // CALC_TODO();
 
+    // 문자열의 양 끝을 조건에 맞춰 제거합니다.
     while (!text.empty() && util::is_gap(text.front())) text.remove_prefix(1);
     while (!text.empty() && util::is_gap(text.back())) text.remove_suffix(1);
 
@@ -51,26 +53,39 @@ std::string_view trim(std::string_view text)
 std::vector<Token> tokenize([[maybe_unused]] std::string_view input)
 {
     // CALC_TODO();
+
+    // 필요한 변수를 선언합니다. 토큰이 시작하는 열 번호는 1부터 시작합니다.
     std::vector<Token> tokens;
     std::size_t column = 1;
 
     while (!input.empty()) {
+        // 유효한 문자가 나오는 포지션까지 이동합니다.
         auto value_pos = input.find_first_not_of(" \r\t");
+
+        // 남은 문자들이 모두 공백이라면 순회를 멈춥니다.
         if (value_pos == std::string::npos) break;
+
+        // 유효한 문자가 나오는 포지션만큼 열에 반영합니다.
         column += value_pos;
         input = input.substr(value_pos);
         const auto& first = input.front();
 
-        std::cout << "[Debug_Pos] " << "value_pos : " << value_pos << ", column : " << column << ", first : " << first << ", input.size() : " << input.size() << '\n';
+        // 시작하는 문자가 영문자 혹은 밑줄인 경우
         if (util::is_string(first)) {
+            // 단어에 포함할 수 없는 문자의 포지션까지 이동합니다.
+            // std::string::npos의 경우 항상 unsignd long의 최대값 (-1) 이기에 끝에 도달시 input.size()를 대입합니다.
             auto end_column = std::min(input.find_first_not_of(util::string_regex), input.size());
             auto token_raw = input.substr(0, end_column);
             input = input.substr(end_column);
-            std::cout << "[Debug_String] " << "input : \"" << input << "\", token_raw : \"" << token_raw << "\", end_column : " << end_column << '\n';
 
+            // 현재 열 번호를 토큰에 저장합니다. 포함할 수 없는 문자의 포지션만큼 열에 반영합니다.
+            // input의 시작은 항상 문자임을 보장하기 때문입니다.
             Token token = {TokenKind::End, column};
             column += end_column;
             
+            // 기본으로 정의된 토큰을 분류합니다. 
+            // 만약 단어가 크기가 1인 소문자라면 변수로 분류합니다. 
+            // 모두 포함되지 않으면 잘못된 토큰입니다.
             if (token_raw == "ans") 
                 token.kind = TokenKind::Ans;
             else if (token_raw == "abs") 
@@ -83,30 +98,43 @@ std::vector<Token> tokenize([[maybe_unused]] std::string_view input)
             }
             else {} // TODO : Throw Error
 
+            // 정상적으로 분류되었다면 토큰을 결과에 추가합니다.
             tokens.push_back(token);
         }
+        // 시작하는 문자가 소수점 혹은 숫자인 경우 
         if (util::is_number(first)) {
+            // 숫자에 포함할 수 없는 문자의 포지션까지 이동합니다.
+            // std::string::npos의 경우 항상 unsignd long의 최대값 (-1) 이기에 끝에 도달시 input.size()를 대입합니다.
             auto end_column = std::min(input.find_first_not_of(util::number_regex), input.size());
             auto token_raw = input.substr(0, end_column);
             input = input.substr(end_column);
-            std::cout << "[Debug_Number] " << "input : \"" << input << "\", token_raw : \"" << token_raw << "\", end_column : " << end_column << '\n';
 
             {
+                // 만약 소수점의 개수가 1보다 많다면 잘못된 토큰으로 처리합니다.
+                // 이때 dot_count는 잘못된 토큰을 구분하기 위해서만 사용되므로 스코프를 분리합니다.
                 auto dot_count = std::count(token_raw.begin(), token_raw.end(), '.');
                 if (dot_count > 1) {} // TODO : Throw Error
             }
-            auto dot_pos = token_raw.find_first_of('.');
-            if (dot_pos == std::string::npos) dot_pos = token_raw.size();
 
+            // 소수점의 포지션을 찾습니다. 소수점이 존재하지 않으면 token_raw.size()를 대입합니다.
+            // 소수점의 포지션이 token_raw.size()에 두는 이유는 소수점이 없는 경우 결국은 왼쪽 값 ( 소수점 기준 ) 이기 때문입니다.
+            auto dot_pos = std::min(token_raw.find_first_of('.'), token_raw.size());
+
+            // 현재 열 번호를 토큰에 저장합니다. 포함할 수 없는 문자의 포지션만큼 열에 반영합니다.
+            // input의 시작은 항상 문자임을 보장하기 때문입니다.
             Token token = {TokenKind::Number, column};
             column += end_column;
 
+            // 왼쪽 값을 double형으로 변환합니다.
             for (std::size_t i = 0; i < dot_pos; i++) {
                 token.value *= 10;
                 token.value += token_raw[i] - '0';
             }
 
             {
+                // 오른쪽 값을 임시 변수를 통해 double형으로 변환합니다.
+                // 순서를 맞추기 위해 오른쪽에서 왼쪽으로 처리합니다.
+                // dot_count와 동일한 스코프 정책을 사용합니다.
                 double right_value = 0.0;
                 for (std::size_t i = token_raw.size() - 1; i > dot_pos; i--) {
                     right_value *= 1e-1;
@@ -115,13 +143,18 @@ std::vector<Token> tokenize([[maybe_unused]] std::string_view input)
                 token.value += right_value * 1e-1;
             }
 
+            // 정상적으로 변환되었다면 토큰을 결과에 추가합니다.            
             tokens.push_back(token);
         }
+        // 시작하는 문자가 미리 정의된 기호인 경우
         if (std::size_t pos = util::operator_regex.find(first); pos != std::string::npos) {
+            // 비교한 문자열은 TokenKind의 기호 순서와 동일하나 시작 오프셋이 다릅니다.
+            // TokenKind::Assign만큼 더하여 오차를 보정합니다.
             pos += static_cast<int>(TokenKind::Assign);
             Token token = {static_cast<TokenKind>(pos), column++};
             input.remove_prefix(1);
             
+            // 토큰을 결과에 추가합니다.            
             tokens.push_back(token);
         }
     }
