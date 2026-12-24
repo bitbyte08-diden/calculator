@@ -163,8 +163,7 @@ std::vector<Token> tokenize(std::string_view input)
     return tokens;
 }
 
-double apply_binary([[maybe_unused]] const Token& op,
-                    [[maybe_unused]] double left, [[maybe_unused]] double right)
+double apply_binary(const Token& op, double left, double right)
 {
     // CALC_TODO();
     switch(op.kind) {
@@ -189,22 +188,34 @@ double Parser::parse([[maybe_unused]] std::string_view input,
                      [[maybe_unused]] std::optional<double> ans,
                      [[maybe_unused]] const Variables& variables)
 {
-    CALC_TODO();
+    // CALC_TODO();
+    pos_ = 0;
+    ans_.reset();
+    variables_ = {};
+    target_.reset();
+    tokens_ = tokenize(input);
+
+    return 0.0;
 }
 
 std::optional<char> Parser::target() const noexcept
 {
-    CALC_TODO();
+    // CALC_TODO();
+    if (target_.has_value()) return *target_;
+    return std::nullopt;
 }
 
 const Token& Parser::peek() const
 {
-    CALC_TODO();
+    // CALC_TODO();
+    return tokens_[pos_];
 }
 
 bool Parser::match([[maybe_unused]] TokenKind kind)
 {
-    CALC_TODO();
+    // CALC_TODO();
+    if (tokens_[pos_].kind == kind) return ++pos_;
+    return false;
 }
 
 double Parser::parse_expression()
