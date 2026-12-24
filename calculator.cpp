@@ -11,9 +11,14 @@
 namespace calc
 {
 
-std::string_view trim([[maybe_unused]] std::string_view text)
+std::string_view trim(std::string_view text)
 {
-    CALC_TODO();
+    // CALC_TODO();
+
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t' || text.front() == '\r')) text.remove_prefix(1);
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r')) text.remove_suffix(1);
+
+    return text;
 }
 
 std::vector<Token> tokenize([[maybe_unused]] std::string_view input)

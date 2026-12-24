@@ -40,22 +40,55 @@ using Variables = std::array<std::optional<double>, 26>;
 
 enum class TokenKind
 {
+   Number,
+   Variable,
+   Ans,
+   Abs,
+   Sqrt,
+   Assign,
+   Plus,
+   Minus,
+   Star,
+   Slash,
+   Percent,
+   Caret,
+   LeftParen,
+   RightParen,
+   End
 };
 
 struct Token
 {
+   TokenKind kind;
+   std::size_t column;
+   double value = 0.0;
+   char name = '\0';
 };
 
 enum class ErrorCode
 {
+   InvalidToken,
+   InvalidNumber,
+   Syntax,
+   DivisionByZero,
+   NoAnswer,
+   OutOfRange,
+   TooLong,
+   UndefinedVariable,
+   Domain,
+   NoFormula
 };
 
 struct CalcError
 {
+   ErrorCode code;
+   std::size_t column;
 };
 
 struct HistoryEntry
 {
+   std::string expression;
+   double result;
 };
 
 struct UserFunction
