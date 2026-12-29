@@ -58,6 +58,10 @@ std::vector<Token> tokenize(std::string_view input)
     std::vector<Token> tokens;
     std::size_t column = 1;
 
+    // 입력이 256바이트를 초과한다면 예외로 처리합니다. 이때 오류 위치는 256바이트를 초과한 첫 위치입니다.
+    if (input.size() > max_line_length)
+        throw CalcError{ErrorCode::TooLong, max_line_length + 1};
+
     while (!input.empty()) {
         // 유효한 문자가 나오는 포지션까지 이동합니다.
         auto value_pos = input.find_first_not_of(" \r\t");
@@ -78,10 +82,9 @@ std::vector<Token> tokenize(std::string_view input)
             auto token_raw = input.substr(0, end_column);
             input = input.substr(end_column);
 
-            // 현재 열 번호를 토큰에 저장합니다. 포함할 수 없는 문자의 포지션만큼 열에 반영합니다.
+            // 현재 열 번호를 토큰에 저장합니다.
             // input의 시작은 항상 문자임을 보장하기 때문입니다.
             Token token = {TokenKind::End, column};
-            column += end_column;
             
             // 기본으로 정의된 토큰을 분류합니다. 
             // 만약 단어가 크기가 1인 소문자라면 변수로 분류합니다. 
@@ -95,11 +98,16 @@ std::vector<Token> tokenize(std::string_view input)
             else if (token_raw.size() == 1 && token_raw[0] >= 'a' && token_raw[0] <= 'z') {
                 token.kind = TokenKind::Variable;
                 token.name = token_raw[0];
+            } else {
+                throw CalcError{ErrorCode::InvalidToken, column};
             }
-            else {} // TODO : Throw Error
+
+            // 포함할 수 없는 문자의 포지션만큼 열에 반영합니다.
+            column += end_column;
 
             // 정상적으로 분류되었다면 토큰을 결과에 추가합니다.
             tokens.push_back(token);
+            continue;
         }
         // 시작하는 문자가 소수점 혹은 숫자인 경우 
         if (util::is_number(first)) {
@@ -113,17 +121,21 @@ std::vector<Token> tokenize(std::string_view input)
                 // 만약 소수점의 개수가 1보다 많다면 잘못된 토큰으로 처리합니다.
                 // 이때 dot_count는 잘못된 토큰을 구분하기 위해서만 사용되므로 스코프를 분리합니다.
                 auto dot_count = std::count(token_raw.begin(), token_raw.end(), '.');
-                if (dot_count > 1) {} // TODO : Throw Error
+                if (dot_count > 1)
+                    throw CalcError{ErrorCode::InvalidNumber, column};
             }
 
             // 소수점의 포지션을 찾습니다. 소수점이 존재하지 않으면 token_raw.size()를 대입합니다.
             // 소수점의 포지션이 token_raw.size()에 두는 이유는 소수점이 없는 경우 결국은 왼쪽 값 ( 소수점 기준 ) 이기 때문입니다.
             auto dot_pos = std::min(token_raw.find_first_of('.'), token_raw.size());
 
-            // 현재 열 번호를 토큰에 저장합니다. 포함할 수 없는 문자의 포지션만큼 열에 반영합니다.
+            // 만약 소수점 단일로 들어온 경우, 잘못된 토큰으로 처리합니다.
+            if (token_raw.size() == 1 && dot_pos == 0)
+                throw CalcError{ErrorCode::InvalidNumber, column};
+            
+            // 현재 열 번호를 토큰에 저장합니다.
             // input의 시작은 항상 문자임을 보장하기 때문입니다.
             Token token = {TokenKind::Number, column};
-            column += end_column;
 
             // 왼쪽 값을 double형으로 변환합니다.
             for (std::size_t i = 0; i < dot_pos; i++) {
@@ -143,8 +155,16 @@ std::vector<Token> tokenize(std::string_view input)
                 token.value += right_value * 1e-1;
             }
 
+            // 만약 숫자의 절대값이 범위를 벗어난다면 예외로 처리합니다.
+            if (std::abs(token.value) > max_magnitude)
+                throw CalcError{ErrorCode::OutOfRange, column};
+
+            //포함할 수 없는 문자의 포지션만큼 열에 반영합니다.
+            column += end_column;
+
             // 정상적으로 변환되었다면 토큰을 결과에 추가합니다.            
             tokens.push_back(token);
+            continue;
         }
         // 시작하는 문자가 미리 정의된 기호인 경우
         if (std::size_t pos = util::operator_regex.find(first); pos != std::string::npos) {
@@ -156,7 +176,10 @@ std::vector<Token> tokenize(std::string_view input)
             
             // 토큰을 결과에 추가합니다.            
             tokens.push_back(token);
+            continue;
         }
+        // 토큰화 가능한 유형이 아니라면 잘못된 토큰으로 처리합니다.
+        throw CalcError{ErrorCode::InvalidToken, column};
     }
 
     // 토큰화가 끝났다면 End 토큰을 추가합니다. 이때 열 번호는 토큰화에 성공한 column에 토큰화에 실패한 input.size() 입니다.
@@ -170,21 +193,26 @@ double apply_binary(const Token& op, double left, double right)
     // 왼쪽, 오른쪽 피연산자를 들어온 연산자를 적용하여 반환합니다. 오류 처리는 연산 규칙을 따릅니다.
     switch(op.kind) {
         case TokenKind::Plus:
+            if (std::abs(left + right) > max_magnitude) throw CalcError{ErrorCode::OutOfRange, op.column};
             return left + right;
         case TokenKind::Minus:
+            if (std::abs(left - right) > max_magnitude) throw CalcError{ErrorCode::OutOfRange, op.column};
             return left - right;
         case TokenKind::Star:
+            if (std::abs(left * right) > max_magnitude) throw CalcError{ErrorCode::OutOfRange, op.column};
             return left * right;
         case TokenKind::Slash:
-            if (right == 0.0 || right == -0.0) throw ErrorCode::DivisionByZero;
+            if (right == 0.0 || right == -0.0) throw CalcError{ErrorCode::DivisionByZero, op.column};
+            if (std::abs(left / right) > max_magnitude) throw CalcError{ErrorCode::OutOfRange, op.column};
             return left / right;
         case TokenKind::Percent:
-            if (right == 0.0 || right == -0.0) throw ErrorCode::DivisionByZero;
+            if (right == 0.0 || right == -0.0) throw CalcError{ErrorCode::DivisionByZero, op.column};
+            if (std::abs(std::fmod(left, right)) > max_magnitude) throw CalcError{ErrorCode::OutOfRange, op.column};
             return std::fmod(left, right);
         case TokenKind::Caret:
             return std::pow(left, right);
-        default: // TODO : Throw Error
-            return 0.0;
+        default:
+            throw CalcError{ErrorCode::Syntax, op.column};
     }
 }
 
@@ -210,8 +238,15 @@ double Parser::parse(std::string_view input, std::optional<double> ans, const Va
     // 대입 수식이 아니라면 match로 인한 pos_오염을 초기화합니다.
     pos_ = 0;
 
+    // 결과를 임시 변수에 저장합니다.
+    auto expression = parse_expression();
+
+    // 만약 마지막 토큰이 End가 아니라면 문제가 있는 수식으로 판단하고 예외를 발생시킵니다.
+    if (auto p = peek(); !match(TokenKind::End))
+        throw CalcError{ErrorCode::Syntax, p.column};
+    
     // 계산 결과를 반환합니다.
-    return parse_expression();
+    return expression;
 }
 
 std::optional<char> Parser::target() const noexcept
@@ -292,7 +327,12 @@ double Parser::parse_primary()
     auto p = peek();
     if (match(TokenKind::Number)) return p.value;
     if (match(TokenKind::Variable)) return *variables_[p.name - 'a'];
-    if (match(TokenKind::Ans)) return *ans_;
+    if (match(TokenKind::Ans)) {
+        // ans_가 유효한 결과를 가지고 있는지 확인합니다. 아니라면 예외를 발생시킵니다.
+        if (ans_.has_value())
+            return *ans_;
+        throw CalcError{ErrorCode::NoAnswer, p.column};
+    }
     if (match(TokenKind::LeftParen)) {
         auto expression = parse_expression();
         if (match(TokenKind::RightParen))
@@ -307,17 +347,39 @@ double Parser::parse_primary()
             }
         }
     }
-    return 0.0;
+    // 토큰 유형에 없다면 p를 현재 토큰으로 다시 동기화 한 이후 ( 괄호가 하나만 있는 경우 등 ) 예외를 발생시킵니다.
+    p = peek();
+    throw CalcError{ErrorCode::Syntax, p.column};
 }
 
-std::string format_number([[maybe_unused]] double value)
+std::string format_number(double value)
 {
     CALC_TODO();
 }
 
-std::string format_error([[maybe_unused]] const CalcError& error)
+std::string format_error(const CalcError& error)
 {
-    CALC_TODO();
+    // enum class CalcError와 1:1 매칭이 되는 문자열 배열입니다.
+    static constexpr const char* code[] = {
+        "INVALID_TOKEN",
+        "INVALID_NUMBER",
+        "SYNTAX",
+        "DIVISION_BY_ZERO",
+        "NO_ANSWER",
+        "OUT_OF_RANGE",
+        "TOO_LONG",
+        "UNDEFINED_VARIABLE",
+        "DOMAIN",
+        "NO_FORMULA"
+    };
+    // CALC_TODO();
+
+    // 포멧팅을 위한 스트림을 선언합니다.
+    std::ostringstream oss;
+    // 포멧에 맞는 문자열을 생성합니다. 이때 error.code는 항상 code와 대응합니다.
+    oss << "error " << code[static_cast<std::size_t>(error.code)] << " at " << error.column;
+    // 스트림에 있는 데이터를 std::string으로 반환합니다.
+    return oss.str();
 }
 
 double Calculator::evaluate([[maybe_unused]] std::string_view input)
