@@ -241,17 +241,23 @@ double Parser::parse(std::string_view input, std::optional<double> ans, const Va
 
         // 대입을 위한 parse_expression()을 호출합니다.
         variables_[p.name - 'a'] = parse_expression();
+
+        // 만약 마지막 토큰이 End가 아니라면 문제가 있는 수식으로 판단하고 예외를 발생시킵니다.
+        if (auto p = peek(); !match(TokenKind::End))
+            throw CalcError{ErrorCode::Syntax, p.column};
+
         // 오류가 없었다면 target_에 반영 후 결과를 반환합니다.
         target_ = p.name;
         return *variables_[p.name - 'a'];
     }
-    // 대입 수식이 아니라면 match로 인한 pos_오염을 초기화합니다.
-    pos_ = 0;
 
     // 대입 수식이 아니면서 대입 연산자가 존재하는지 확인합니다. 존재한다면 예외를 발생시킵니다.
     if (auto pos = find_assign_token(); pos != tokens_.end()) {
         throw CalcError{ErrorCode::Syntax, pos->column};
     }
+
+    // 대입 수식이 아니라면 match로 인한 pos_오염을 초기화합니다.
+    pos_ = 0;
 
     // 결과를 임시 변수에 저장합니다.
     auto expression = parse_expression();
@@ -416,28 +422,49 @@ std::string format_error(const CalcError& error)
     return oss.str();
 }
 
-double Calculator::evaluate([[maybe_unused]] std::string_view input)
+double Calculator::evaluate(std::string_view input)
 {
-    CALC_TODO();
+    // CALC_TODO();
+    // 연산에 사용할 parser를 선언합니다.
+    Parser parser;
+    // 먼저 parse에 input, 계산기가 가진 정답, 변수를 파라미터로 전달하여 계산합니다. 에러가 발생한다면 그대로 호출자에게 전달합니다.
+    answer_ = parser.parse(input, answer_, variables_);
+    // 문제가 없었다면 parser가 가진 변숫값을 저장한 후 기록에 추가합니다.
+    variables_ = parser.variables_;
+    history_.push_back({std::string(trim(input)), *answer_});
+    // 이때 기록이 limit보다 크다면 가장 오래된 값을 제거합니다.
+    if (history_.size() > history_limit)
+        history_.erase(history_.begin());
+    // 결과를 반환합니다.
+    return *answer_;
 }
 
 void Calculator::clear() noexcept
 {
-    CALC_TODO();
+    // CALC_TODO();
+    // 계산기가 가진 변수들을 초기화합니다.
+    history_.clear();
+    variables_ = {};
+    answer_.reset();
+    formula_.clear();
 }
 
 std::optional<double> Calculator::answer() const noexcept
 {
-    CALC_TODO();
+    // CALC_TODO();
+    // answer_가 유효한 값을 가지는지 확인합니다. 유효하다면 그 값을, 아니라면 std::nullopt를 반환합니다.
+    if (answer_.has_value()) return *answer_;
+    return std::nullopt;
 }
 
 const std::vector<HistoryEntry>& Calculator::history() const noexcept
 {
-    CALC_TODO();
+    // CALC_TODO();
+    // history_를 반환합니다.
+    return history_;
 }
 
-std::optional<std::string> Calculator::process_line(
-    [[maybe_unused]] std::string_view line)
+std::optional<std::string> Calculator::process_line(std::string_view line)
 {
     CALC_TODO();
 }
