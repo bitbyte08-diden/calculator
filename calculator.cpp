@@ -202,14 +202,17 @@ double apply_binary(const Token& op, double left, double right)
             if (std::abs(left * right) > max_magnitude) throw CalcError{ErrorCode::OutOfRange, op.column};
             return left * right;
         case TokenKind::Slash:
-            if (right == 0.0 || right == -0.0) throw CalcError{ErrorCode::DivisionByZero, op.column};
+            if (right == 0 || right == -0) throw CalcError{ErrorCode::DivisionByZero, op.column};
             if (std::abs(left / right) > max_magnitude) throw CalcError{ErrorCode::OutOfRange, op.column};
             return left / right;
         case TokenKind::Percent:
-            if (right == 0.0 || right == -0.0) throw CalcError{ErrorCode::DivisionByZero, op.column};
+            if (right == 0 || right == -0) throw CalcError{ErrorCode::DivisionByZero, op.column};
             if (std::abs(std::fmod(left, right)) > max_magnitude) throw CalcError{ErrorCode::OutOfRange, op.column};
             return std::fmod(left, right);
         case TokenKind::Caret:
+            if (left == 0 && right < 0) throw CalcError{ErrorCode::DivisionByZero, op.column};
+            if (left < 0 || std::fmod(right, 1.0) != 0) throw CalcError{ErrorCode::Domain, op.column};
+            if (std::pow(left, right) > max_magnitude) throw CalcError{ErrorCode::OutOfRange, op.column};
             return std::pow(left, right);
         default:
             throw CalcError{ErrorCode::Syntax, op.column};
@@ -218,6 +221,9 @@ double apply_binary(const Token& op, double left, double right)
 
 double Parser::parse(std::string_view input, std::optional<double> ans, const Variables& variables)
 {
+    auto find_assign_token = [&](){
+        return std::find_if(tokens_.begin() + pos_, tokens_.end(), [&](const Token& t) -> bool { return t.kind == TokenKind::Assign; });
+    };
     // CALC_TODO();
     // 들어온 입력을 토큰화 이후 계산하는 parse 함수입니다.
     // 사용되는 변수를 초기화 및 대입합니다.
@@ -226,10 +232,14 @@ double Parser::parse(std::string_view input, std::optional<double> ans, const Va
     variables_ = variables;
     target_.reset();
     tokens_ = tokenize(input);
-
     // 만약 첫 토큰이 변수이고, 그 이후에 바로 대입 연산자가 온다면 이는 대입 수식으로 처리합니다.
     if (auto p = peek(); match(TokenKind::Variable) && match(TokenKind::Assign)) {
-        // 먼저 대입을 위한 parse_expression()을 호출합니다.
+        // 먼저 대입 연산자가 유일한 대입인지 확인합니다. 아니라면 예외를 발생시킵니다.
+        if (auto pos = find_assign_token(); pos != tokens_.end()) {
+            throw CalcError{ErrorCode::Syntax, pos->column};
+        }
+
+        // 대입을 위한 parse_expression()을 호출합니다.
         variables_[p.name - 'a'] = parse_expression();
         // 오류가 없었다면 target_에 반영 후 결과를 반환합니다.
         target_ = p.name;
@@ -237,6 +247,11 @@ double Parser::parse(std::string_view input, std::optional<double> ans, const Va
     }
     // 대입 수식이 아니라면 match로 인한 pos_오염을 초기화합니다.
     pos_ = 0;
+
+    // 대입 수식이 아니면서 대입 연산자가 존재하는지 확인합니다. 존재한다면 예외를 발생시킵니다.
+    if (auto pos = find_assign_token(); pos != tokens_.end()) {
+        throw CalcError{ErrorCode::Syntax, pos->column};
+    }
 
     // 결과를 임시 변수에 저장합니다.
     auto expression = parse_expression();
@@ -326,7 +341,12 @@ double Parser::parse_primary()
     // 이 규칙은 함수 안 수식에도 적용됩니다.
     auto p = peek();
     if (match(TokenKind::Number)) return p.value;
-    if (match(TokenKind::Variable)) return *variables_[p.name - 'a'];
+    if (match(TokenKind::Variable)) {
+        // 변수가 유효한지 확인합니다. 아니라면 예외를 발생시킵니다.
+        if (variables_[p.name - 'a'].has_value())
+            return *variables_[p.name - 'a'];
+        throw CalcError{ErrorCode::UndefinedVariable, p.column};
+    }
     if (match(TokenKind::Ans)) {
         // ans_가 유효한 결과를 가지고 있는지 확인합니다. 아니라면 예외를 발생시킵니다.
         if (ans_.has_value())
@@ -343,7 +363,11 @@ double Parser::parse_primary()
             auto expression = parse_expression();
             if (match(TokenKind::RightParen)) {
                 if(p.kind == TokenKind::Abs) return std::abs(expression);
-                else return std::sqrt(expression);
+                else {
+                    // sqrt 규칙에 따라 예외를 발생시킵니다.
+                    if (expression < 0) throw CalcError{ErrorCode::Domain, p.column};
+                    return std::sqrt(expression);
+                }
             }
         }
     }
@@ -354,7 +378,17 @@ double Parser::parse_primary()
 
 std::string format_number(double value)
 {
-    CALC_TODO();
+    // CALC_TODO();
+    // 포멧팅을 위한 스트림을 선언합니다.
+    std::ostringstream oss;
+    // 요구사양에 맞게 스트림을 설정합니다.
+    oss.imbue(std::locale::classic());
+    oss << std::defaultfloat << std::setprecision(12);
+    // 만약 value가 -0이라면 부호를 제거합니다.
+    if (value == -0) value = 0;
+    oss << value;
+    // 스트림의 데이터를 std::string 형태로 반환합니다.
+    return oss.str();
 }
 
 std::string format_error(const CalcError& error)
