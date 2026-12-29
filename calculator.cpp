@@ -159,6 +159,7 @@ std::vector<Token> tokenize(std::string_view input)
         }
     }
 
+    // 토큰화가 끝났다면 End 토큰을 추가합니다. 이때 열 번호는 토큰화에 성공한 column에 토큰화에 실패한 input.size() 입니다.
     tokens.push_back({TokenKind::End, column + input.size()});
     return tokens;
 }
@@ -166,6 +167,7 @@ std::vector<Token> tokenize(std::string_view input)
 double apply_binary(const Token& op, double left, double right)
 {
     // CALC_TODO();
+    // 왼쪽, 오른쪽 피연산자를 들어온 연산자를 적용하여 반환합니다. 오류 처리는 연산 규칙을 따릅니다.
     switch(op.kind) {
         case TokenKind::Plus:
             return left + right;
@@ -174,8 +176,10 @@ double apply_binary(const Token& op, double left, double right)
         case TokenKind::Star:
             return left * right;
         case TokenKind::Slash:
+            if (right == 0.0 || right == -0.0) throw ErrorCode::DivisionByZero;
             return left / right;
         case TokenKind::Percent:
+            if (right == 0.0 || right == -0.0) throw ErrorCode::DivisionByZero;
             return std::fmod(left, right);
         case TokenKind::Caret:
             return std::pow(left, right);
@@ -184,25 +188,36 @@ double apply_binary(const Token& op, double left, double right)
     }
 }
 
-double Parser::parse([[maybe_unused]] std::string_view input,
-                     [[maybe_unused]] std::optional<double> ans,
-                     [[maybe_unused]] const Variables& variables)
+double Parser::parse(std::string_view input, std::optional<double> ans, const Variables& variables)
 {
     // CALC_TODO();
+    // 들어온 입력을 토큰화 이후 계산하는 parse 함수입니다.
+    // 사용되는 변수를 초기화 및 대입합니다.
     pos_ = 0;
-    ans_.reset();
-    variables_ = {};
+    ans_ = ans;
+    variables_ = variables;
     target_.reset();
     tokens_ = tokenize(input);
-    if (auto p = peek(); p.kind == TokenKind::Variable) {
 
+    // 만약 첫 토큰이 변수이고, 그 이후에 바로 대입 연산자가 온다면 이는 대입 수식으로 처리합니다.
+    if (auto p = peek(); match(TokenKind::Variable) && match(TokenKind::Assign)) {
+        // 먼저 대입을 위한 parse_expression()을 호출합니다.
+        variables_[p.name - 'a'] = parse_expression();
+        // 오류가 없었다면 target_에 반영 후 결과를 반환합니다.
+        target_ = p.name;
+        return *variables_[p.name - 'a'];
     }
+    // 대입 수식이 아니라면 match로 인한 pos_오염을 초기화합니다.
+    pos_ = 0;
+
+    // 계산 결과를 반환합니다.
     return parse_expression();
 }
 
 std::optional<char> Parser::target() const noexcept
 {
     // CALC_TODO();
+    // Parser의 target_ getter 입니다. optional 타입으로, 데이터가 있는지 검증 후 반환합니다.
     if (target_.has_value()) return *target_;
     return std::nullopt;
 }
@@ -210,21 +225,26 @@ std::optional<char> Parser::target() const noexcept
 const Token& Parser::peek() const
 {
     // CALC_TODO();
+    // 지금 pos_이 가리키는 토큰을 반환합니다.
     return tokens_[pos_];
 }
 
 bool Parser::match(TokenKind kind)
 {
     // CALC_TODO();
+    // 지금 pos_이 가리키는 토큰의 kind를 매칭합니다. 만약 일치하다면 pos_를 다음 토큰으로 이동시킵니다.
     if (tokens_[pos_].kind == kind) return ++pos_;
+    // 다르다면 아무런 동작을 수행하지 않습니다.
     return false;
 }
 
 double Parser::parse_expression()
 {
     // CALC_TODO();
+    // 덧셈, 뺄셈을 왼쪽부터 반복하여 처리합니다. 
+    // 처음 1회 parse_term() 을 호출 한 이후 등장하는 토큰이 +, - 라면 반복적으로 parse_term()을 호출합니다.
     auto term = parse_term();
-    for (auto p = peek(); match(TokenKind::Plus) || match(TokenKind::Minus); ) {
+    for (auto p = peek(); match(TokenKind::Plus) || match(TokenKind::Minus); p = peek()) {
         term = apply_binary(p, term, parse_term());
     }
     return term;
@@ -233,8 +253,10 @@ double Parser::parse_expression()
 double Parser::parse_term()
 {
     // CALC_TODO();
+    // 곱셈, 나눗셈, 나머지를 왼쪽부터 반복하여 처리합니다.
+    // 처음 1회 parse_unary()를 호출 한 이후 등장하는 토큰이 *, /, % 라면 반복적으로 parse_unary()를 호출합니다.
     auto unary = parse_unary();
-    for (auto p = peek(); match(TokenKind::Star) || match(TokenKind::Slash) || match(TokenKind::Percent); ) {
+    for (auto p = peek(); match(TokenKind::Star) || match(TokenKind::Slash) || match(TokenKind::Percent); p = peek()) {
         unary = apply_binary(p, unary, parse_unary());
     }
     return unary;
@@ -243,14 +265,19 @@ double Parser::parse_term()
 double Parser::parse_unary()
 {
     // CALC_TODO();
-    if (match(TokenKind::Plus)) return parse_power();
-    if (match(TokenKind::Minus)) return -parse_power();
+    // 단항 부호 +, - 를 처리합니다.
+    // 연달아 오는 부호가 있다면 재귀 호출을 통해 처리합니다.
+    if (match(TokenKind::Plus)) return parse_unary();
+    if (match(TokenKind::Minus)) return -parse_unary();
+    // 단항 부호가 없다면 parse_power()를 호출합니다.
     return parse_power();
 }
 
 double Parser::parse_power()
 {
     // CALC_TODO();
+    // 거듭제곱을 오른쪽부터 처리합니다.
+    // 처음 1회 parse_primary()를 호출 한 이후 등장하는 토큰이 ^ 라면 parse_unary()를 호출하여 오른쪽 값부터 처리합니다.
     auto primary = parse_primary();
     if (auto p = peek(); match(TokenKind::Caret)) primary = apply_binary(p, primary, parse_unary());
     return primary;
@@ -259,6 +286,9 @@ double Parser::parse_power()
 double Parser::parse_primary()
 {
     // CALC_TODO();
+    // 숫자, 변수, ans, 괄호로 묶은 수식, 함수 호출을 처리합니다.
+    // 괄호 안 수식은 parse_expression()을 통해 독립적으로 계산합니다.
+    // 이 규칙은 함수 안 수식에도 적용됩니다.
     auto p = peek();
     if (match(TokenKind::Number)) return p.value;
     if (match(TokenKind::Variable)) return *variables_[p.name - 'a'];
