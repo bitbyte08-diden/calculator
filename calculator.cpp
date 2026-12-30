@@ -211,7 +211,7 @@ double apply_binary(const Token& op, double left, double right)
             return std::fmod(left, right);
         case TokenKind::Caret:
             if (left == 0 && right < 0) throw CalcError{ErrorCode::DivisionByZero, op.column};
-            if (left < 0 || std::fmod(right, 1.0) != 0) throw CalcError{ErrorCode::Domain, op.column};
+            if (left < 0 && std::fmod(right, 1.0) != 0) throw CalcError{ErrorCode::Domain, op.column};
             if (std::pow(left, right) > max_magnitude) throw CalcError{ErrorCode::OutOfRange, op.column};
             return std::pow(left, right);
         default:
@@ -466,13 +466,123 @@ const std::vector<HistoryEntry>& Calculator::history() const noexcept
 
 std::optional<std::string> Calculator::process_line(std::string_view line)
 {
-    CALC_TODO();
+    // CALC_TODO();
+    // evaluate에서 발생하는 에러를 format_error로 포멧팅 하기 위해 try-catch 문을 사용합니다.
+    try {
+        // 만약 입력받은 원시 명령어가 최대 크기보다 크다면 벗어난 범위를 기준으로 예외를 발생시킵니다.
+        if (line.size() > max_line_length) throw CalcError{ErrorCode::TooLong, max_line_length+1};
+
+        //실제 명령어가 담긴 본문을 trim으로 생성합니다. 이때 결과가 비어있다면 빈 문자열을 반환합니다.
+        std::string_view trim_line = trim(line);
+        if (trim_line.empty()) return "";
+
+        // 출력을 위한 스트림과 명령어, 파라미터를 담을 변수를 선언합니다.
+        std::ostringstream oss;
+        std::string command, param;
+        {
+            // 임시로 사용되는 입력 스트림을 별도의 스코프 안에서 선언 후 명령어와 파라미터를 분리합니다.
+            std::istringstream iss{std::string(trim_line)};
+            iss >> command;
+            std::getline(iss, param, '\0');
+        }
+        // 이미 있는 명령어라면 정해진 동작을 수행합니다.
+        // 파라미터가 없는 명령이라면 파라미터의 여부를 확인합니다. 있다면 넘어갑니다.
+        if (trim(param).empty()) {
+            if (command == "vars") {
+                // 변수 배열을 순회합니다.
+                for (std::size_t i = 0; i < 26; i++) {
+                    // 값이 만약 있다면 출력 스트림에 추가합니다.
+                    if (variables_[i].has_value()) {
+                        // 만약 처음 들어오는 값이 아니라면 줄바꿈 문자를 추가합니다.
+                        if (!oss.str().empty()) oss << '\n';
+                        oss << char('a'+i) << " = " << *variables_[i];
+                    }
+                }
+                // 순회를 거친 이후에도 출력 스트림이 비어있다면 변수의 값이 비어있음을 의미합니다.
+                // 이 경우 출력 스트림에 "empty" 를 추가합니다.
+                if (oss.str().empty()) oss << "empty";
+
+                // 결과를 반환합니다.
+                return oss.str();
+            }
+            if (command == "eval" && trim(param).empty()) {
+                // 만약 formula_ 가 비어있다면 명령을 거부하고 예외를 발생시킵니다. 이때 위치는 원본에서 명령어가 처음 등장하는 위치입니다.
+                if (formula_.empty()) throw CalcError{ErrorCode::NoFormula, line.find_first_of(util::string_regex) + 1};
+
+                // 결과를 포멧팅하여 반환합니다. evaluate() 에서 발생하는 예외는 catch문에서 처리합니다.
+                return format_number(evaluate(formula_));
+            }
+            if (command == "history" && trim(param).empty()) {
+                // history_ 가 비어있다면 출력 스트림에 "empty" 를 추가합니다.
+                if (history_.empty()) oss << "empty";
+                else {
+                    // 비어있지 않다면 최소 하나의 history가 있다는 것을 알 수 있습니다.
+                    // 먼저 첫 기록을 출력 스트림에 추가합니다.
+                    oss << 1 << ") " << history_[0].expression << " = " << format_number(history_[0].result);
+
+                    // 이후 기록들은 줄바꿈 이후 추가합니다.
+                    for (std::size_t i = 1; i < history_.size(); i++) {
+                        oss << '\n' << i+1 << ") " << history_[i].expression << " = " << format_number(history_[i].result);
+                    }
+                }
+
+                // 결과를 반환합니다.
+                return oss.str();
+            }
+            if (command == "clear" && trim(param).empty()) {
+                // clear() 함수를 호출하고 "cleared" 를 반환합니다.
+                clear();
+                return "cleared";
+            }
+            if (command == "quit" && trim(param).empty()) {
+                return std::nullopt;
+            }
+        }
+        if (command == "formula") {
+            // formula 명령에서 파라미터가 없다면 Syntax 오류입니다. 예외를 발생시킵니다. 이때 위치는 원본의 끝입니다.
+            if (trim(param).empty()) throw CalcError{ErrorCode::Syntax, line.size() + 1};
+
+            // 만약 formula 명령의 파라미터에서 대입이 발견된다면 Syntax 오류입니다.
+            if (auto pos = param.find_first_of("="); pos != std::string::npos)
+                // 예외를 발생시킵니다. 이때 위치는 원본에서 처음 명령어가 나온 위치 + formula 크기 + 대입 연산자의 위치입니다. 여기에는 시작 위치인 1이 보정됩니다.
+                throw CalcError{ErrorCode::Syntax, line.find_first_of(util::string_regex) + 8 + pos};
+            
+            // 앞뒤 공백을 제거한 수식을 formula_ 에 저장합니다. 저장에 성공하였다면 "saved" 를 반환합니다.
+            formula_ = trim(param);
+            return "saved";
+        }
+         
+        // 아무런 명령에도 속하지 않는다면 evaluate() 에 원본을 넘깁니다. 그 결과를 포멧팅하여 반환합니다.
+        // evaluate() 에서 예외가 발생한다면 catch에서 처리합니다.
+        return format_number(evaluate(line));
+    } catch (const CalcError& e) {
+        // 명령을 처리하는 과정과 계산하는 과정에서 발생하는 모든 예외를 포멧팅하여 반환합니다.
+        return format_error(e);
+    }
 }
 
-void Calculator::run([[maybe_unused]] std::istream& input,
-                     [[maybe_unused]] std::ostream& output)
+
+void Calculator::run(std::istream& input, std::ostream& output)
 {
-    CALC_TODO();
+    // CALC_TODO();
+    // 입력을 한줄씩 저장하기 위한 버퍼 변수입니다.
+    std::string buffer;
+
+    // 남은 입력이 있다면 buffer로 한 줄을 받습니다.
+    while (std::getline(input, buffer, '\n')) {
+        // 만약 끝 문자가 캐리지 리턴이라면 제거합니다.
+        if (buffer.back() == '\r') buffer.pop_back();
+
+        // process_line() 을 호출합니다.
+        auto value = process_line(buffer);
+        
+        // 만약 유효한 값을 받지 못했다면 quit 명령이므로 계산기를 종료합니다.
+        if (!value.has_value()) return;
+
+        // 만약 유효한 값 + 공백이 아니라면 출력 스트림에 값을 추가합니다.
+        if (*value != "")
+            output << *value << '\n';
+    }
 }
 
 void Calculator::enable_advanced() noexcept
